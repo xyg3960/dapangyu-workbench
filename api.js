@@ -1,0 +1,184 @@
+// 大胖鱼工作台手机版 · 电脑端 API 客户端
+// 通过「手机桥接服务」访问电脑上 127.0.0.1:4173 的真实接口。
+// 提供两种对话模式：
+//   simple  —— POST /api/model/chat            单轮真实模型回复，稳定快速
+//   session —— POST /api/workbench/sessions/:id/chat  完整工作台会话，SSE 流式，
+//              带上下文、工具、插件与权限确认
+// 配置保存在 localStorage，与会话数据分开，清空本地数据不会丢连接设置。
+
+(function () {
+  'use strict';
+
+  var CFG_KEY = 'dapangyu.bridge.v1';
+  var DEFAULTS = { url: '', token: '', enabled: false, mode: 'simple' };
+
+  function getConfig() {
+    try {
+      var saved = JSON.parse(localStorage.getItem(CFG_KEY) || '{}');
+      return Object.assign({}, DEFAULTS, saved || {});
+    } catch (e) { return Object.assign({}, DEFAULTS); }
+  }
+
+  function setConfig(patch) {
+    var next = Object.assign({}, getConfig(), patch || {});
+    try { localStorage.setItem(CFG_KEY, JSON.stringify(next)); } catch (e) { /* ignore */ }
+    return next;
+  }
+
+  function base(cfg) {
+    return String((cfg || getConfig()).url || '').trim().replace(/\/+$/, '');
+  }
+
+  function enabled() {
+    var c = getConfig();
+    return !!(c.enabled && c.url);
+  }
+
+  function headers(cfg) {
+    cfg = cfg || getConfig();
+    var h = { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream' };
+    if (cfg.token) h['X-Bridge-Token'] = cfg.token;
+    return h;
+  }
+
+  function request(path, opts) {
+    opts = opts || {};
+    var url = base();
+    if (!url) return Promise.reject(new Error('未填写桥接地址'));
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, opts.timeout || 30000);
+    return fetch(url + path, {
+      method: opts.method || 'GET',
+      headers: Object.assign(headers(), opts.headers || {}),
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      signal: ctrl.signal
+    }).then(function (res) {
+      clearTimeout(timer);
+      return res.text().then(function (text) {
+        var data = {};
+        try { data = JSON.parse(text); } catch (e) { data = { raw: text }; }
+        if (!res.ok) throw new Error(data.error || data.message || ('请求失败 ' + res.status));
+        return data;
+      });
+    }, function (err) {
+      clearTimeout(timer);
+      if (err && err.name === 'AbortError') throw new Error('请求超时，电脑端可能未响应');
+      throw new Error('连不上电脑端（' + (err && err.message ? err.message : '网络错误') + '）');
+    });
+  }
+
+  // 桥接自检（无需令牌）
+  function health() {
+    var url = base();
+    if (!url) return Promise.reject(new Error('未填写桥接地址'));
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, 8000);
+    return fetch(url + '/bridge/health', { signal: ctrl.signal }).then(function (r) {
+      clearTimeout(timer);
+      return r.json();
+    }, function (e) {
+      clearTimeout(timer);
+      if (e && e.name === 'AbortError') throw new Error('连接超时，请检查桥接地址');
+      throw new Error('桥接地址无法访问（' + (e && e.message ? e.message : '网络错误') + '）');
+    }).then(function (d) {
+      if (!d.ok) throw new Error('桥接服务异常');
+      if (!d.upstreamOk) throw new Error(d.detail || '电脑端「大胖鱼工作台」未启动');
+      return d;
+    });
+  }
+
+  function state() { return request('/api/state'); }
+  function tasks() { return request('/api/tasks'); }
+  function workbench() { return request('/api/workbench'); }
+  function session(id) { return request('/api/workbench/sessions/' + encodeURIComponent(id)); }
+  function createSession() { return request('/api/workbench/sessions', { method: 'POST', body: {} }); }
+  function toggleTask(id, on) {
+    return request('/api/tasks/' + encodeURIComponent(id), { method: 'PATCH', body: { enabled: !!on } });
+  }
+  function togglePlugin(id, on) {
+    return request('/api/plugins/' + encodeURIComponent(id), { method: 'PATCH', body: { enabled: !!on } });
+  }
+
+  // 单轮模型对话：把最近几轮拼成上下文，弥补上游接口只收一条 message 的限制
+  function chatSimple(message, history) {
+    var prompt = message;
+    if (history && history.length) {
+      var lines = history.slice(-6).map(function (m) {
+        return (m.role === 'user' ? '用户' : '助手') + '：' +
+          String(m.text || m.content || '').slice(0, 600);
+      });
+      prompt = '以下是此前的对话记录（仅供上下文参考）：\n' + lines.join('\n') +
+        '\n\n请回答现在这条消息：' + message;
+    }
+    return request('/api/model/chat', {
+      method: 'POST', body: { message: prompt }, timeout: 60000
+    }).then(function (d) {
+      if (!d.content) throw new Error('电脑端没有返回内容');
+      return d.content;
+    });
+  }
+
+  // 完整工作台会话：SSE 流式，ev.type 见 workbench.mjs
+  function chatStream(sessionId, message, onEvent) {
+    var url = base();
+    if (!url) return Promise.reject(new Error('未填写桥接地址'));
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, 5 * 60 * 1000);
+    return fetch(url + '/api/workbench/sessions/' + encodeURIComponent(sessionId) + '/chat', {
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify({ message: message }),
+      signal: ctrl.signal
+    }).then(function (res) {
+      if (!res.ok) {
+        clearTimeout(timer);
+        return res.text().then(function (t) {
+          var d = {}; try { d = JSON.parse(t); } catch (e) { /* ignore */ }
+          throw new Error(d.error || ('请求失败 ' + res.status));
+        });
+      }
+      var reader = res.body.getReader();
+      var decoder = new TextDecoder();
+      var buffer = '';
+      function pump() {
+        return reader.read().then(function (chunk) {
+          if (chunk.done) { clearTimeout(timer); onEvent({ type: 'done' }); return; }
+          buffer += decoder.decode(chunk.value, { stream: true });
+          var blocks = buffer.split('\n\n');
+          buffer = blocks.pop();
+          blocks.forEach(function (block) {
+            block.split('\n').forEach(function (line) {
+              if (line.indexOf('data:') !== 0) return;
+              var raw = line.slice(5).trim();
+              if (!raw) return;
+              var ev; try { ev = JSON.parse(raw); } catch (e) { return; }
+              onEvent(ev);
+            });
+          });
+          return pump();
+        });
+      }
+      return pump();
+    }, function (err) {
+      clearTimeout(timer);
+      if (err && err.name === 'AbortError') throw new Error('请求超时或已取消');
+      throw new Error('连不上电脑端（' + (err && err.message ? err.message : '网络错误') + '）');
+    });
+  }
+
+  window.DPY = {
+    getConfig: getConfig,
+    setConfig: setConfig,
+    enabled: enabled,
+    health: health,
+    state: state,
+    tasks: tasks,
+    workbench: workbench,
+    session: session,
+    createSession: createSession,
+    toggleTask: toggleTask,
+    togglePlugin: togglePlugin,
+    chatSimple: chatSimple,
+    chatStream: chatStream
+  };
+})();

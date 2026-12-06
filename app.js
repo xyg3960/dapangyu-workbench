@@ -82,6 +82,49 @@
   }
   var state = load();
 
+  // 电脑端真实接口的连接态（不写入会话存档）
+  var conn = { state: null, tasks: null, busy: false };
+
+  function bridgeCfg() {
+    return window.DPY ? window.DPY.getConfig() : { url: '', token: '', enabled: false, mode: 'simple' };
+  }
+  function connected() { return !!(window.DPY && window.DPY.enabled()); }
+  function setBadge(text, cls) {
+    var b = $('#connBadge');
+    if (!b) return;
+    b.textContent = text;
+    b.className = 'conn-badge' + (cls ? ' ' + cls : '');
+  }
+  function setConnStatus(t) { var e = $('#connStatus'); if (e) e.textContent = t; }
+  function setConnDetail(t) { var e = $('#connDetail'); if (e) e.textContent = t; }
+
+  function updateConnDetail(s) {
+    if (!s) return;
+    var model = s.model || {};
+    var on = (s.plugins || []).filter(function (p) { return p.enabled; }).length;
+    setConnDetail('模型 ' + (model.name || '未配置') +
+      (model.hasApiKey ? ' · 密钥已配置' : ' · 未配置密钥') +
+      ' · 插件 ' + on + ' 个启用 · 运行状态 ' + (s.runtimeRunning ? '运行中' : '已停止'));
+  }
+
+  function syncRemote() {
+    if (!connected()) return;
+    setConnStatus('正在同步电脑端状态…');
+    window.DPY.state().then(function (s) {
+      conn.state = s;
+      updateConnDetail(s);
+      setBadge('已连接', 'ok');
+      setConnStatus('已连接 · 数据来自电脑端');
+    }).catch(function (e) {
+      setBadge('连接中断', 'err');
+      setConnStatus('状态同步失败：' + e.message);
+    });
+    window.DPY.tasks().then(function (d) {
+      conn.tasks = Array.isArray(d.tasks) ? d.tasks : [];
+      renderTasks();
+    }).catch(function () { /* 任务接口失败不影响对话 */ });
+  }
+
   function activeSession() {
     var found = null;
     state.sessions.forEach(function (s) { if (s.id === state.activeSession) found = s; });
@@ -122,7 +165,9 @@
         var row = document.createElement('div');
         row.className = 'msg ' + (m.role === 'user' ? 'user' : 'assistant');
         var inner = '<div class="msg-avatar">' + (m.role === 'user' ? '我' : 'D') + '</div><div class="msg-body"><div class="msg-name">' + esc(m.name || (m.role === 'user' ? '你' : '大胖鱼')) + '</div>';
-        inner += '<div class="bubble">' + (m.html || nl(m.text || '')) + '</div></div>';
+        inner += '<div class="bubble">' + (m.html || nl(m.text || '')) + '</div>';
+        if (m.real) inner += '<div class="real-tag">来自电脑端</div>';
+        inner += '</div>';
         row.innerHTML = inner;
         box.appendChild(row);
       });
@@ -141,7 +186,7 @@
         '<div class="panel-card"><span class="pc-ico"><svg><use href="#i-bot"/></svg></span><div><strong>主执行 Bot</strong><small>负责检索与操作</small></div></div>' +
         '<div class="panel-card"><span class="pc-ico"><svg><use href="#i-insight"/></svg></span><div><strong>核对 Bot</strong><small>负责事实校验</small></div></div>';
     }
-    $('#usage').textContent = '86 轮 690 步 · 276 tok/s　·　278M tok · 缓存命中 99%　·　' + state.settings.slider + '%';
+    $('#usage').textContent = (connected() ? '电脑端已连接' : '本地演示') + '　·　86 轮 690 步 · 276 tok/s　·　278M tok · 缓存命中 99%　·　' + state.settings.slider + '%';
   }
 
   function bar(label, pct) {
@@ -165,6 +210,17 @@
   }
 
   function renderTasks() {
+    if (conn.tasks) {
+      $('#taskList').innerHTML = conn.tasks.length ? conn.tasks.map(function (t) {
+        var name = t.name || t.title || '未命名任务';
+        var desc = t.schedule || t.cron || t.desc || (t.enabled ? '已启用' : '已停用');
+        if (t.nextRun) desc += ' · 下次 ' + String(t.nextRun).slice(0, 16).replace('T', ' ');
+        return '<div class="task-card"><span class="task-ico"><svg><use href="#i-clock"/></svg></span>' +
+          '<div class="task-info"><strong>' + esc(name) + '</strong><small>' + esc(desc) + '</small></div>' +
+          '<button class="switch ' + (t.enabled ? 'on' : '') + '" data-task="' + esc(t.id) + '" aria-label="切换任务"></button></div>';
+      }).join('') : '<div class="panel-card">电脑端暂无自动化任务</div>';
+      return;
+    }
     $('#taskList').innerHTML = state.tasks.map(function (t) {
       return '<div class="task-card"><span class="task-ico"><svg><use href="#i-clock"/></svg></span>' +
         '<div class="task-info"><strong>' + esc(t.name) + '</strong><small>' + esc(t.desc) + '</small></div>' +
@@ -217,7 +273,14 @@
     var p = PANELS[action];
     if (!p) return;
     $('#panelTitle').textContent = p.title;
-    $('#panelBody').innerHTML = p.html;
+    var html = p.html;
+    if (action === 'plugins' && conn.state && conn.state.plugins) {
+      html = '<div class="panel-hero"><h3>已启用插件</h3><p>来自电脑端工作台的真实状态，点开关可同步启停。</p></div>' +
+        conn.state.plugins.map(function (pl) {
+          return '<div class="panel-card"><span class="pc-ico"><svg><use href="#i-plug"/></svg></span><div><strong>' + esc(pl.name) + '</strong><small>' + esc(pl.description || pl.category || '') + (pl.ready ? ' · 就绪' : ' · 未就绪') + '</small></div><button class="switch ' + (pl.enabled ? 'on' : '') + '" data-plugin="' + esc(pl.id) + '"></button></div>';
+        }).join('');
+    }
+    $('#panelBody').innerHTML = html;
     setView('panel');
     var go = $('#craftGo');
     if (go) go.addEventListener('click', function () {
@@ -225,7 +288,19 @@
       toast(v ? '演示版：已记录需求，真实执行请连接电脑端' : '先写点什么吧');
     });
     $$('[data-plugin]').forEach(function (b) {
-      b.addEventListener('click', function () { b.classList.toggle('on'); toast('插件状态已切换（仅本地）'); });
+      b.addEventListener('click', function () {
+        if (conn.state && conn.state.plugins) {
+          var pl = null;
+          conn.state.plugins.forEach(function (x) { if (x.id === b.dataset.plugin) pl = x; });
+          if (!pl) return;
+          var next = !pl.enabled;
+          window.DPY.togglePlugin(pl.id, next).then(function () {
+            pl.enabled = next; b.classList.toggle('on', next); toast('已同步到电脑端');
+          }).catch(function (e) { toast('同步失败：' + e.message); });
+        } else {
+          b.classList.toggle('on'); toast('插件状态已切换（仅本地）');
+        }
+      });
     });
   }
 
@@ -258,10 +333,90 @@
     toast('已切换到该工作区');
   }
 
+  function scrollBottom() { var box = $('#messages'); if (box) box.scrollTop = box.scrollHeight; }
+
+  function finishReply(content, typing) {
+    var cur = activeSession();
+    cur.messages.push({ role: 'assistant', name: '大胖鱼', text: content, real: true });
+    save();
+    conn.busy = false;
+    if (typing && typing.parentNode) typing.parentNode.removeChild(typing);
+    renderConversation();
+    scrollBottom();
+  }
+
+  function fallbackReply(err, typing) {
+    conn.busy = false;
+    setBadge('连接中断', 'err');
+    setConnStatus('连接失败：' + err.message);
+    var cur = activeSession();
+    cur.messages.push({
+      role: 'assistant', name: '大胖鱼',
+      text: '⚠️ 连接电脑端失败：' + err.message +
+        '\n\n已自动回退到本地演示模式。请检查电脑上的桥接窗口是否开着、地址与令牌是否正确、大胖鱼工作台是否运行。'
+    });
+    save();
+    if (typing && typing.parentNode) typing.parentNode.removeChild(typing);
+    renderConversation();
+    scrollBottom();
+  }
+
+  function demoReply(typing, bubble) {
+    bubble.textContent = '正在思考…';
+    setTimeout(function () {
+      var cur = activeSession();
+      cur.messages.push({
+        role: 'assistant', name: '大胖鱼',
+        text: '已收到。当前是本地演示模式，消息只保存在这台设备里。\n\n到「我的 → 连接电脑端」打开真实接口后，对话会由电脑上的大胖鱼工作台执行。'
+      });
+      save();
+      if (typing && typing.parentNode) typing.parentNode.removeChild(typing);
+      renderConversation();
+      scrollBottom();
+    }, 900);
+  }
+
+  function simpleReply(s, text, bubble, typing) {
+    bubble.textContent = '正在请求电脑端模型…';
+    window.DPY.chatSimple(text, s.messages.slice(0, -1)).then(function (content) {
+      finishReply(content, typing);
+    }).catch(function (e) { fallbackReply(e, typing); });
+  }
+
+  function streamReply(s, text, bubble, typing) {
+    bubble.textContent = '正在连接工作台会话…';
+    var accumulated = '', streamError = null, notices = [];
+    function ensureSession() {
+      if (s.remoteId) return Promise.resolve(s.remoteId);
+      return window.DPY.createSession().then(function (d) { s.remoteId = d.id; save(); return d.id; });
+    }
+    ensureSession().then(function (id) {
+      bubble.textContent = '';
+      return window.DPY.chatStream(id, text, function (ev) {
+        if (ev.type === 'delta' && ev.content) {
+          accumulated += ev.content;
+          bubble.textContent = accumulated;
+          scrollBottom();
+        } else if (ev.type === 'notice' && ev.message) {
+          notices.push(ev.message);
+        } else if (ev.type === 'error') {
+          streamError = ev.message || '工作台返回错误';
+        } else if (ev.type === 'actions' && ev.actions && ev.actions.some(function (a) { return a.status === 'pending'; })) {
+          notices.push('有操作等待在电脑端确认');
+        }
+      });
+    }).then(function () {
+      if (streamError) throw new Error(streamError);
+      var extra = notices.length ? '\n\n（工作台提示：' + notices.slice(-2).join('；') + '）' : '';
+      finishReply((accumulated || '（工作台未返回文本，请到电脑端查看执行结果）') + extra, typing);
+    }).catch(function (e) { fallbackReply(e, typing); });
+  }
+
   function sendMessage() {
     var input = $('#msgInput');
     var text = (input.value || '').trim();
     if (!text) return;
+    if (conn.busy) return toast('正在等待电脑端回复');
     var s = activeSession();
     s.messages.push({ role: 'user', name: '你', text: text });
     input.value = '';
@@ -271,20 +426,18 @@
 
     var typing = document.createElement('div');
     typing.className = 'msg assistant typing';
-    typing.innerHTML = '<div class="msg-avatar">D</div><div class="msg-body"><div class="msg-name">大胖鱼</div><div class="bubble">正在思考…</div></div>';
+    typing.innerHTML = '<div class="msg-avatar">D</div><div class="msg-body"><div class="msg-name">大胖鱼</div><div class="bubble">正在准备…</div></div>';
     $('#messages').appendChild(typing);
-    $('#messages').scrollTop = $('#messages').scrollHeight;
+    scrollBottom();
+    var bubble = typing.querySelector('.bubble');
 
-    setTimeout(function () {
-      var cur = activeSession();
-      cur.messages.push({
-        role: 'assistant', name: '大胖鱼',
-        text: '已收到。当前是手机版演示外壳，消息只保存在这台设备里。\n\n真实执行（插件、文件、模型调用）需要连接电脑端工作台的 API；连接配置可以在电脑端查看，截图里没有这些信息。'
-      });
-      save();
-      renderConversation();
-      $('#messages').scrollTop = $('#messages').scrollHeight;
-    }, 900);
+    if (connected()) {
+      conn.busy = true;
+      var cfg = bridgeCfg();
+      if (cfg.mode === 'session') return streamReply(s, text, bubble, typing);
+      return simpleReply(s, text, bubble, typing);
+    }
+    demoReply(typing, bubble);
   }
 
   // 事件
@@ -297,7 +450,6 @@
   $('#wsSearch').addEventListener('input', renderWorkspaces);
 
   $$('.tab').forEach(function (b) { b.addEventListener('click', function () { setView(b.dataset.view); }); });
-  $$('#wsList').forEach(function () {});
   $('#wsList').addEventListener('click', function (e) {
     var b = e.target.closest('[data-ws]');
     if (b) switchWorkspace(b.dataset.ws);
@@ -359,20 +511,89 @@
     save(); renderConversation(); toast('已回退上一步');
   });
 
+  // 连接电脑端面板
+  function readConnForm() {
+    return {
+      url: ($('#bridgeUrl').value || '').trim().replace(/\/+$/, ''),
+      token: ($('#bridgeToken').value || '').trim()
+    };
+  }
+  $$('#bridgeMode button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      $$('#bridgeMode button').forEach(function (x) { x.classList.remove('is-active'); });
+      b.classList.add('is-active');
+      if (window.DPY) window.DPY.setConfig({ mode: b.dataset.mode });
+      toast(b.dataset.mode === 'session' ? '完整会话：SSE 流式、带上下文与工具' : '单轮模型：快速真实回复');
+    });
+  });
+  $('#bridgeTest').addEventListener('click', function () {
+    var f = readConnForm();
+    if (!f.url) return toast('先填桥接地址');
+    if (!window.DPY) return toast('接口组件未加载，请刷新页面');
+    window.DPY.setConfig({ url: f.url, token: f.token });
+    setConnStatus('正在连接…');
+    window.DPY.health().then(function () {
+      return window.DPY.state();
+    }).then(function (s) {
+      conn.state = s;
+      updateConnDetail(s);
+      setBadge('已连接', 'ok');
+      setConnStatus('连接成功 · 工作台在线（点「保存并启用」开始使用）');
+      toast('连接成功');
+    }).catch(function (e) {
+      setBadge('连接失败', 'err');
+      setConnStatus('连接失败：' + e.message);
+      toast('连接失败');
+    });
+  });
+  $('#bridgeSave').addEventListener('click', function () {
+    var f = readConnForm();
+    if (!f.url) return toast('先填桥接地址');
+    if (!window.DPY) return toast('接口组件未加载，请刷新页面');
+    var mode = 'simple';
+    $$('#bridgeMode button').forEach(function (b) { if (b.classList.contains('is-active')) mode = b.dataset.mode; });
+    window.DPY.setConfig({ url: f.url, token: f.token, mode: mode, enabled: true });
+    setBadge('已启用', 'ok');
+    setConnStatus('已保存，正在同步…');
+    toast('已启用电脑端真实接口');
+    syncRemote();
+  });
+  $('#bridgeOff').addEventListener('click', function () {
+    if (window.DPY) window.DPY.setConfig({ enabled: false });
+    conn.state = null; conn.tasks = null;
+    setBadge('未连接', '');
+    setConnStatus('已断开，使用本地演示模式');
+    setConnDetail('');
+    renderTasks();
+    toast('已断开');
+  });
+
   $('#taskList').addEventListener('click', function (e) {
     var b = e.target.closest('[data-task]');
     if (!b) return;
+    if (conn.tasks) {
+      var t = null;
+      conn.tasks.forEach(function (x) { if (x.id === b.dataset.task) t = x; });
+      if (!t) return;
+      var next = !t.enabled;
+      window.DPY.toggleTask(t.id, next).then(function () {
+        t.enabled = next; renderTasks(); toast('已同步到电脑端');
+      }).catch(function (err) { renderTasks(); toast('同步失败：' + err.message); });
+      return;
+    }
     state.tasks.forEach(function (t) { if (t.id === b.dataset.task) t.on = !t.on; });
     save(); renderTasks(); toast('任务状态已更新');
   });
   $('#clearAll').addEventListener('click', function () {
-    if (!window.confirm('确定清空本地所有会话、任务和设置吗？')) return;
+    if (!window.confirm('确定清空本地所有会话、任务和设置吗？连接设置会保留。')) return;
     state = defaults();
     save();
+    conn.tasks = null;
     renderWorkspaces(); renderTasks(); renderConversation();
     $('#permLabel').textContent = state.settings.perm;
     $('#slider').value = state.settings.slider;
     setView('chat');
+    if (connected()) syncRemote();
     toast('已恢复初始状态');
   });
 
@@ -385,4 +606,17 @@
   $('#bridgeBtn .dot').classList.toggle('on', state.settings.bridge);
   $('#deepBtn .dot').classList.toggle('on', state.settings.deep);
   renderWorkspaces(); renderTasks(); renderConversation();
+
+  var cfg0 = bridgeCfg();
+  $('#bridgeUrl').value = cfg0.url || '';
+  $('#bridgeToken').value = cfg0.token || '';
+  $$('#bridgeMode button').forEach(function (b) { b.classList.toggle('is-active', b.dataset.mode === (cfg0.mode || 'simple')); });
+  if (cfg0.enabled && cfg0.url) {
+    setBadge('已启用', 'ok');
+    setConnStatus('正在同步…');
+    syncRemote();
+  } else {
+    setBadge('未连接', '');
+    setConnStatus('未配置 · 当前为本地演示模式');
+  }
 })();

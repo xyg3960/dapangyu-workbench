@@ -215,4 +215,27 @@ svg { display: block; width: 20px; height: 20px; }
 
 .toast { position: fixed; z-index: 60; left: 50%; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--composer-h) + 20px); transform: translate(-50%, 10px); background: rgba(23,32,51,.92); color: #fff; padding: 9px 16px; border-radius: 999px; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; white-space: nowrap; max-width: 90vw; overflow: hidden; text-overflow: ellipsis; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+/* 连接电脑端 */
+.info-card.connect h3 { display: flex; align-items: center; gap: 7px; }
+.conn-badge { margin-left: auto; font-size: 10px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: #eef1f6; color: #7b8794; }
+.conn-badge.ok { background: #e5f5ec; color: #18794e; }
+.conn-badge.err { background: #fdeaea; color: #c0392b; }
+.conn-hint { font-size: 12px; color: var(--muted); line-height: 1.6; margin: 2px 0 10px; }
+.field { display: block; margin: 10px 0; }
+.field > span { display: block; font-size: 11px; color: #8a97a8; margin-bottom: 5px; font-weight: 600; }
+.field input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; background: #fbfcfe; color: #243447; }
+.field input:focus { outline: none; border-color: #2d6cdf; background: #fff; }
+.seg { display: flex; gap: 7px; }
+.seg button { flex: 1; padding: 9px 6px; border: 1px solid var(--line); background: #fff; border-radius: 9px; font-size: 12px; color: #5a6675; font-weight: 600; }
+.seg button.is-active { background: #2d6cdf; color: #fff; border-color: #2d6cdf; }
+.conn-actions { display: flex; gap: 7px; margin-top: 12px; flex-wrap: wrap; }
+.mini-btn { padding: 9px 12px; border-radius: 9px; border: 1px solid var(--line); background: #fff; font-size: 12px; font-weight: 700; color: #3c5068; }
+.mini-btn.primary { background: #2d6cdf; color: #fff; border-color: #2d6cdf; }
+.mini-btn.ghost { color: #98a4b4; }
+.conn-status { margin-top: 11px; font-size: 12px; color: #3c5068; font-weight: 600; }
+.conn-detail { margin-top: 5px; font-size: 11px; color: #8a97a8; line-height: 1.6; }
+.real-tag { font-size: 10px; color: #2d6cdf; margin-top: 5px; font-weight: 700; }
+.live-caret { display: inline-block; width: 2px; height: 13px; background: #2d6cdf; vertical-align: -2px; margin-left: 2px; animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }

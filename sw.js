@@ -1,9 +1,10 @@
-var CACHE_NAME = 'dapangyu-workbench-v3';
+var CACHE_NAME = 'dapangyu-workbench-v4';
 var ASSETS = [
   './',
   './index.html',
-  './styles.css?v=3',
-  './app.js?v=3',
+  './styles.css?v=4',
+  './app.js?v=4',
+  './api.js?v=4',
   './manifest.webmanifest',
   './icon-180.png',
   './icon-192.png',
@@ -29,7 +30,24 @@ self.addEventListener('fetch', function (event) {
   var req = event.request;
   if (req.method !== 'GET') return;
   var url = new URL(req.url);
+
+  // 桥接 API 是跨域地址，不经过本 SW；页面静态资源才处理
   if (url.origin !== self.location.origin) return;
+
+  // 页面 HTML 用「网络优先」，保证发布新版后立刻拿到新入口；离线时回退缓存
+  if (req.mode === 'navigate' || url.pathname.endsWith('/index.html')) {
+    event.respondWith(
+      fetch(req).then(function (res) {
+        if (res && res.status === 200) {
+          var copy = res.clone();
+          caches.open(CACHE_NAME).then(function (cache) { cache.put('./index.html', copy); });
+        }
+        return res;
+      }).catch(function () { return caches.match('./index.html'); })
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(req).then(function (cached) {
       if (cached) return cached;
@@ -39,10 +57,7 @@ self.addEventListener('fetch', function (event) {
           caches.open(CACHE_NAME).then(function (cache) { cache.put(req, copy); });
         }
         return res;
-      }).catch(function () {
-        if (req.mode === 'navigate') return caches.match('./index.html');
-        return Response.error();
-      });
+      }).catch(function () { return Response.error(); });
     })
   );
 });

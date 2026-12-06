@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="manifest" href="manifest.webmanifest">
   <title>大胖鱼 工作台</title>
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -112,8 +112,33 @@
       <section id="view-me" class="view">
         <div class="profile-card">
           <div class="profile-avatar"><svg><use href="#i-user"/></svg></div>
-          <div><strong>大胖鱼 工作台</strong><p>HARNESS 手机版 · 本地演示</p></div>
+          <div><strong>大胖鱼 工作台</strong><p>HARNESS 手机版 · 可连接电脑端</p></div>
         </div>
+
+        <div class="info-card connect">
+          <h3><svg><use href="#i-plug"/></svg>连接电脑端 <span class="conn-badge" id="connBadge">未连接</span></h3>
+          <p class="conn-hint">连接后，消息由电脑上「大胖鱼工作台」真实执行（DeepSeek / 插件 / 文件 / 自动化任务）。</p>
+          <label class="field"><span>桥接地址</span>
+            <input id="bridgeUrl" type="url" inputmode="url" placeholder="https://xxxx.trycloudflare.com" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field"><span>令牌</span>
+            <input id="bridgeToken" type="password" placeholder="dapangyu-2026" autocomplete="off">
+          </label>
+          <div class="field"><span>对话模式</span>
+            <div class="seg" id="bridgeMode">
+              <button type="button" class="is-active" data-mode="simple">单轮模型</button>
+              <button type="button" data-mode="session">完整会话</button>
+            </div>
+          </div>
+          <div class="conn-actions">
+            <button class="mini-btn" id="bridgeTest" type="button">测试连接</button>
+            <button class="mini-btn primary" id="bridgeSave" type="button">保存并启用</button>
+            <button class="mini-btn ghost" id="bridgeOff" type="button">断开</button>
+          </div>
+          <div class="conn-status" id="connStatus">未配置</div>
+          <div class="conn-detail" id="connDetail"></div>
+        </div>
+
         <div class="info-card">
           <h3><svg><use href="#i-share"/></svg>装到 iPhone 桌面</h3>
           <ol>
@@ -124,8 +149,8 @@
           </ol>
         </div>
         <div class="info-card note">
-          <h3><svg><use href="#i-bolt"/></svg>关于连接电脑端</h3>
-          <p>当前是界面与交互的手机版外壳，消息和任务保存在本机浏览器。插件执行、文件编辑、真实模型调用需要连接电脑端工作台的 API，截图里看不到这些配置。</p>
+          <h3><svg><use href="#i-bolt"/></svg>接口说明</h3>
+          <p>电脑端工作台本身只允许本机访问。需要在电脑上启动配套的「桥接服务」并做公网 HTTPS 穿透，手机才能连上。<b>单轮模型</b>走真实 DeepSeek；<b>完整会话</b>走工作台原生的 SSE 会话（带上下文、工具与插件）。未连接或断线时自动回退到本地演示模式。</p>
         </div>
         <button class="wide-btn danger" id="clearAll"><svg><use href="#i-trash"/></svg>清空本地数据</button>
       </section>
@@ -163,6 +188,7 @@
   </aside>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="app.js?v=3" defer></script>
+  <script src="api.js?v=4" defer></script>
+  <script src="app.js?v=4" defer></script>
 </body>
 </html>
