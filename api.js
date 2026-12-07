@@ -45,9 +45,9 @@
   var DISCOVER_API = 'https://api.github.com/repos/xyg3960/dapangyu-workbench/contents/bridge-url.json';
   var lastDiscover = 0;
   var cachedDiscover = '';
-  function discover() {
+  function discover(force) {
     var now = Date.now();
-    if (cachedDiscover && now - lastDiscover < 30000) return Promise.resolve(cachedDiscover);
+    if (!force && cachedDiscover && now - lastDiscover < 30000) return Promise.resolve(cachedDiscover);
     lastDiscover = now;
     return fetch(DISCOVER_API + '?t=' + now, {
       headers: { Accept: 'application/vnd.github+json' },
@@ -147,8 +147,19 @@
   }
 
   // 单轮模型对话：把最近几轮拼成上下文，弥补上游接口只收一条 message 的限制
-  function chatSimple(message, history) {
-    var prompt = message;
+  // 把附件拼进文本，供只接受单条 message 的 simple 模式使用
+  function withAttachments(message, attachments) {
+    if (!attachments || !attachments.length) return message;
+    var parts = attachments.slice(0, 5).map(function (a) {
+      var name = String(a.name || '附件').replace(/[\r\n]/g, ' ').slice(0, 150);
+      var text = String(a.text || '').slice(0, 40000);
+      return '【附件：' + name + '】\n' + text;
+    });
+    return parts.join('\n\n') + '\n\n' + message;
+  }
+
+  function chatSimple(message, history, attachments) {
+    var prompt = withAttachments(message, attachments);
     if (history && history.length) {
       var lines = history.slice(-6).map(function (m) {
         return (m.role === 'user' ? '用户' : '助手') + '：' +
@@ -166,7 +177,7 @@
   }
 
   // 完整工作台会话：SSE 流式，ev.type 见 workbench.mjs
-  function chatStream(sessionId, message, onEvent) {
+  function chatStream(sessionId, message, onEvent, attachments) {
     var url = base();
     if (!url) return Promise.reject(new Error('未填写桥接地址'));
     var ctrl = new AbortController();
@@ -174,7 +185,12 @@
     return fetch(url + '/api/workbench/sessions/' + encodeURIComponent(sessionId) + '/chat', {
       method: 'POST',
       headers: headers(),
-      body: JSON.stringify({ message: message }),
+      body: JSON.stringify({
+        message: message,
+        attachments: (attachments || []).slice(0, 5).map(function (a) {
+          return { name: String(a.name || '附件').slice(0, 150), text: String(a.text || '').slice(0, 40000) };
+        })
+      }),
       signal: ctrl.signal
     }).then(function (res) {
       if (!res.ok) {
