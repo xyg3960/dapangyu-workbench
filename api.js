@@ -41,29 +41,65 @@
     return h;
   }
 
+  // 自动发现：电脑端把最新公网地址发布在公开仓库，手机连不上时自动读取并更新
+  var DISCOVER_API = 'https://api.github.com/repos/xyg3960/dapangyu-workbench/contents/bridge-url.json';
+  var lastDiscover = 0;
+  var cachedDiscover = '';
+  function discover() {
+    var now = Date.now();
+    if (cachedDiscover && now - lastDiscover < 30000) return Promise.resolve(cachedDiscover);
+    lastDiscover = now;
+    return fetch(DISCOVER_API + '?t=' + now, {
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(8000)
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      var raw = String(d.content || '').replace(/\s/g, '');
+      var txt = '';
+      try { txt = decodeURIComponent(escape(atob(raw))); } catch (e) { try { txt = atob(raw); } catch (e2) {} }
+      var obj = JSON.parse(txt);
+      var url = String(obj.url || '').trim().replace(/\/+$/, '');
+      if (url && url !== base()) setConfig({ url: url });
+      cachedDiscover = url;
+      return url;
+    }).catch(function () { cachedDiscover = ''; return ''; });
+  }
+
   function request(path, opts) {
     opts = opts || {};
     var url = base();
     if (!url) return Promise.reject(new Error('未填写桥接地址'));
-    var ctrl = new AbortController();
-    var timer = setTimeout(function () { ctrl.abort(); }, opts.timeout || 30000);
-    return fetch(url + path, {
-      method: opts.method || 'GET',
-      headers: Object.assign(headers(), opts.headers || {}),
-      body: opts.body ? JSON.stringify(opts.body) : undefined,
-      signal: ctrl.signal
-    }).then(function (res) {
-      clearTimeout(timer);
-      return res.text().then(function (text) {
-        var data = {};
-        try { data = JSON.parse(text); } catch (e) { data = { raw: text }; }
-        if (!res.ok) throw new Error(data.error || data.message || ('请求失败 ' + res.status));
-        return data;
+    function doFetch(u) {
+      var ctrl = new AbortController();
+      var timer = setTimeout(function () { ctrl.abort(); }, opts.timeout || 30000);
+      return fetch(u + path, {
+        method: opts.method || 'GET',
+        headers: Object.assign(headers(), opts.headers || {}),
+        body: opts.body ? JSON.stringify(opts.body) : undefined,
+        signal: ctrl.signal
+      }).then(function (res) {
+        clearTimeout(timer);
+        return res.text().then(function (text) {
+          var data = {};
+          try { data = JSON.parse(text); } catch (e) { data = { raw: text }; }
+          if (!res.ok) {
+            var err = new Error(data.error || data.message || ('请求失败 ' + res.status));
+            err.noRetry = true;
+            throw err;
+          }
+          return data;
+        });
+      }, function (err) {
+        clearTimeout(timer);
+        if (err && err.name === 'AbortError') throw new Error('请求超时，电脑端可能未响应');
+        throw new Error('连不上电脑端（' + (err && err.message ? err.message : '网络错误') + '）');
       });
-    }, function (err) {
-      clearTimeout(timer);
-      if (err && err.name === 'AbortError') throw new Error('请求超时，电脑端可能未响应');
-      throw new Error('连不上电脑端（' + (err && err.message ? err.message : '网络错误') + '）');
+    }
+    return doFetch(url).catch(function (err) {
+      if (err && err.noRetry) throw err;
+      return discover().then(function (latest) {
+        if (latest && latest !== url) return doFetch(latest);
+        throw err;
+      });
     });
   }
 
@@ -71,19 +107,30 @@
   function health() {
     var url = base();
     if (!url) return Promise.reject(new Error('未填写桥接地址'));
-    var ctrl = new AbortController();
-    var timer = setTimeout(function () { ctrl.abort(); }, 8000);
-    return fetch(url + '/bridge/health', { signal: ctrl.signal }).then(function (r) {
-      clearTimeout(timer);
-      return r.json();
-    }, function (e) {
-      clearTimeout(timer);
-      if (e && e.name === 'AbortError') throw new Error('连接超时，请检查桥接地址');
-      throw new Error('桥接地址无法访问（' + (e && e.message ? e.message : '网络错误') + '）');
-    }).then(function (d) {
-      if (!d.ok) throw new Error('桥接服务异常');
-      if (!d.upstreamOk) throw new Error(d.detail || '电脑端「大胖鱼工作台」未启动');
-      return d;
+    function doHealth(u) {
+      var ctrl = new AbortController();
+      var timer = setTimeout(function () { ctrl.abort(); }, 8000);
+      return fetch(u + '/bridge/health', { signal: ctrl.signal }).then(function (r) {
+        clearTimeout(timer);
+        return r.json();
+      }, function (e) {
+        clearTimeout(timer);
+        if (e && e.name === 'AbortError') throw new Error('连接超时，请检查桥接地址');
+        throw new Error('桥接地址无法访问（' + (e && e.message ? e.message : '网络错误') + '）');
+      }).then(function (d) {
+        if (!d.ok) throw new Error('桥接服务异常');
+        if (!d.upstreamOk) throw new Error(d.detail || '电脑端「大胖鱼工作台」未启动');
+        return d;
+      });
+    }
+    return doHealth(url).catch(function (err) {
+      return discover().then(function (latest) {
+        if (latest && latest !== url) {
+          setConfig({ url: latest });
+          return doHealth(latest);
+        }
+        throw err;
+      });
     });
   }
 
@@ -170,6 +217,7 @@
     getConfig: getConfig,
     setConfig: setConfig,
     enabled: enabled,
+    discover: discover,
     health: health,
     state: state,
     tasks: tasks,
