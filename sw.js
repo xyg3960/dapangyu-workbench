@@ -1,14 +1,14 @@
-var CACHE_NAME = 'dapangyu-workbench-v9';
+var CACHE_NAME = 'dapangyu-workbench-v10';
 var ASSETS = [
   './',
   './index.html',
-  './styles.css?v=9',
-  './app.js?v=9',
-  './api.js?v=9',
+  './styles.css?v=10',
+  './app.js?v=10',
+  './api.js?v=10',
   './manifest.webmanifest',
-  './icon-180.png?v=9',
-  './icon-192.png?v=9',
-  './icon-512.png?v=9'
+  './icon-180.png?v=10',
+  './icon-192.png?v=10',
+  './icon-512.png?v=10'
 ];
 
 self.addEventListener('install', function (event) {
