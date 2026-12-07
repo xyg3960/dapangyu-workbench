@@ -235,6 +235,17 @@
     if (active) active.scrollTop = 0;
   }
 
+  // 用户消息里的图片附件缩略图（图片只在本机显示，AI 模型读不了图片内容）
+  function attachImgsHtml(m) {
+    if (!m.attachImgs || !m.attachImgs.length) return '';
+    return m.attachImgs.map(function (a) {
+      var src = String(a.img || '');
+      if (src.indexOf('data:image/') !== 0) return '';
+      return '<div class="msg-attach"><img class="attach-thumb" src="' + src + '" alt="' + esc(a.name) + '">' +
+        '<span class="attach-note">' + esc(a.name) + ' · 图片显示在本机，AI 暂不能识别图片内容</span></div>';
+    }).join('');
+  }
+
   function renderConversation() {
     var s = activeSession();
     if (!s) return;
@@ -251,7 +262,7 @@
         var row = document.createElement('div');
         row.className = 'msg ' + (m.role === 'user' ? 'user' : 'assistant');
         var inner = '<div class="msg-avatar">' + (m.role === 'user' ? '我' : 'D') + '</div><div class="msg-body"><div class="msg-name">' + esc(m.name || (m.role === 'user' ? '你' : '大胖鱼')) + '</div>';
-        inner += '<div class="bubble">' + (m.html || rich(m.text || '')) + '</div>';
+        inner += '<div class="bubble">' + (m.html || rich(m.text || '')) + attachImgsHtml(m) + '</div>';
         if (m.real) inner += '<div class="real-tag">来自电脑端</div>';
         inner += '</div>';
         row.innerHTML = inner;
@@ -506,7 +517,10 @@
     var s = activeSession();
     var attachments = pendingAttachments.slice();
     var attachNote = attachments.length ? '\n\n📎 ' + attachments.map(function (a) { return a.name; }).join('、') : '';
-    s.messages.push({ role: 'user', name: '你', text: text + attachNote });
+    var attachImgs = attachments.filter(function (a) { return a.img; }).map(function (a) {
+      return { name: a.name, img: a.img };
+    });
+    s.messages.push({ role: 'user', name: '你', text: text + attachNote, attachImgs: attachImgs });
     pendingAttachments = [];
     input.value = '';
     input.style.height = 'auto';
@@ -572,25 +586,48 @@
     this.style.height = 'auto';
     this.style.height = Math.min(this.scrollHeight, 90) + 'px';
   });
-  // 附件：读取为文本随消息发给电脑端（电脑端只接受文本附件 name/text）
+  // 附件：文本读取为文字随消息发给电脑端；图片在本机显示缩略图（模型读不了图片内容）
   $('#attachBtn').addEventListener('click', function () { $('#attachInput').click(); });
   $('#attachInput').addEventListener('change', function () {
     var files = Array.prototype.slice.call(this.files || []);
     if (!files.length) return;
     var remain = files.length;
     files.slice(0, 5).forEach(function (file) {
-      var reader = new FileReader();
-      reader.onload = function () {
-        var text = String(reader.result || '');
-        pendingAttachments.push({ name: file.name, text: text });
-        if (--remain <= 0) toast('已添加 ' + pendingAttachments.length + ' 个附件，随下条消息一起发送');
-      };
-      reader.onerror = function () { if (--remain <= 0) toast('附件读取失败'); };
-      // 二进制图片无法作为文本发送，给出可读提示；文本类正常读取
+      var done = function () { if (--remain <= 0) toast('已添加 ' + pendingAttachments.length + ' 个附件，随下条消息一起发送'); };
       if (/^image\//.test(file.type)) {
-        pendingAttachments.push({ name: file.name, text: '[图片文件：' + file.name + '，手机端无法读取图片内容，请在电脑上查看]' });
-        if (--remain <= 0) toast('图片仅记录文件名，内容请在电脑上查看');
+        // 读成 dataURL 并压缩成缩略图，避免存档过大
+        var fr = new FileReader();
+        fr.onload = function () {
+          var raw = String(fr.result || '');
+          var im = new Image();
+          im.onload = function () {
+            try {
+              var max = 720, w = im.width, h = im.height, r = Math.min(1, max / Math.max(w, h));
+              var cv = document.createElement('canvas');
+              cv.width = Math.max(1, Math.round(w * r)); cv.height = Math.max(1, Math.round(h * r));
+              cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+              var thumb = cv.toDataURL('image/jpeg', 0.72);
+              pendingAttachments.push({ name: file.name, img: thumb, text: '[图片：' + file.name + '。当前 AI 为文字模型，无法识别图片内容。]' });
+            } catch (e) {
+              pendingAttachments.push({ name: file.name, text: '[图片：' + file.name + '，无法在本机预览。]' });
+            }
+            done();
+          };
+          im.onerror = function () {
+            pendingAttachments.push({ name: file.name, text: '[图片：' + file.name + '，无法在本机预览。]' });
+            done();
+          };
+          im.src = raw;
+        };
+        fr.onerror = function () { done(); };
+        fr.readAsDataURL(file);
       } else {
+        var reader = new FileReader();
+        reader.onload = function () {
+          pendingAttachments.push({ name: file.name, text: String(reader.result || '') });
+          done();
+        };
+        reader.onerror = done;
         reader.readAsText(file);
       }
     });
