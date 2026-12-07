@@ -160,7 +160,9 @@
     $$('.view').forEach(function (v) { v.classList.toggle('is-active', v.id === 'view-' + name); });
     $$('.tab').forEach(function (t) { t.classList.toggle('is-active', t.dataset.view === name); });
     if (name === 'chat') renderConversation();
-    window.scrollTo(0, 0);
+    // 视图各自独立滚动，切换后回到该视图顶部
+    var active = $('.view.is-active');
+    if (active) active.scrollTop = 0;
   }
 
   function renderConversation() {
