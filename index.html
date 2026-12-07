@@ -8,11 +8,11 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="大胖鱼工作台">
-  <link rel="apple-touch-icon" href="icon-180.png?v=9">
-  <link rel="icon" type="image/png" href="icon-192.png?v=9">
+  <link rel="apple-touch-icon" href="icon-180.png?v=10">
+  <link rel="icon" type="image/png" href="icon-192.png?v=10">
   <link rel="manifest" href="manifest.webmanifest">
   <title>大胖鱼 工作台</title>
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -73,7 +73,8 @@
         <div class="usage" id="usage"></div>
         <div class="composer">
           <div class="composer-row">
-            <button class="small-btn" id="attachBtn" aria-label="添加"><svg><use href="#i-plus"/></svg></button>
+            <button class="small-btn" id="attachBtn" aria-label="添加附件"><svg><use href="#i-plus"/></svg></button>
+            <input type="file" id="attachInput" multiple hidden>
             <div class="input-wrap">
               <textarea id="msgInput" rows="1" placeholder="发消息或创建任务，/ 调用指令，@ 文件或对话"></textarea>
               <button class="send-btn" id="sendBtn" aria-label="发送"><svg><use href="#i-send"/></svg></button>
@@ -188,7 +189,7 @@
   </aside>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="api.js?v=9" defer></script>
-  <script src="app.js?v=9" defer></script>
+  <script src="api.js?v=10" defer></script>
+  <script src="app.js?v=10" defer></script>
 </body>
 </html>
