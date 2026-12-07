@@ -8,6 +8,46 @@
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
   function nl(s) { return esc(s).replace(/\n/g, '<br>'); }
+
+  // 轻量富文本渲染：先整体转义防注入，再把安全的 http(s) 图片/链接还原成可点击元素。
+  // 支持 Markdown 图片 ![alt](url)、裸图片链接、普通链接、代码块、加粗和标题。
+  function rich(s) {
+    var text = String(s == null ? '' : s);
+    var codes = [];
+    // 抽出代码块，占位保护，避免内部内容被后续规则误处理
+    text = text.replace(/```([\s\S]*?)```/g, function (_, code) {
+      codes.push(esc(code.replace(/^\n/, '')));
+      return '\u0000CODE' + (codes.length - 1) + '\u0000';
+    });
+    text = esc(text);
+    // Markdown 图片 ![alt](https://...) —— 用占位符保护，避免被后面的裸链接规则二次替换
+    var imgs = [];
+    text = text.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/gi, function (_, alt, url) {
+      imgs.push('<a href="' + url + '" target="_blank" rel="noopener"><img class="md-img" src="' + url + '" alt="' + alt + '" loading="lazy"></a>');
+      return '\u0000IMG' + (imgs.length - 1) + '\u0000';
+    });
+    // 裸图片直链（只处理尚未被占位保护的纯文本 URL）
+    text = text.replace(/(https?:\/\/[^\s<>"'\u0000]+\.(?:png|jpe?g|gif|webp|bmp)(?:\?[^\s<>"'\u0000]*)?)/gi, function (url) {
+      imgs.push('<a href="' + url + '" target="_blank" rel="noopener"><img class="md-img" src="' + url + '" alt="图片" loading="lazy"></a>');
+      return '\u0000IMG' + (imgs.length - 1) + '\u0000';
+    });
+    // Markdown 链接 [text](url)（图片已先处理，不会重复）
+    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    // 加粗
+    text = text.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    // 标题行
+    text = text.replace(/(^|\n)(#{1,4})\s+([^\n<]+)/g, function (_, pre, hashes, t) {
+      return pre + '<strong class="md-h">' + t + '</strong>';
+    });
+    text = text.replace(/\n/g, '<br>');
+    // 放回代码块
+    text = text.replace(/\u0000CODE(\d+)\u0000/g, function (_, i) {
+      return '<pre class="md-code">' + codes[Number(i)] + '</pre>';
+    });
+    // 放回图片（最后还原，避免其中的 URL 被其它规则处理）
+    text = text.replace(/\u0000IMG(\d+)\u0000/g, function (_, i) { return imgs[Number(i)]; });
+    return text;
+  }
   function uid() { return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
   var SAMPLE_HTML = [
@@ -84,6 +124,8 @@
 
   // 电脑端真实接口的连接态（不写入会话存档）
   var conn = { state: null, tasks: null, busy: false };
+  // 待发送的附件（本轮消息用完后清空，不写入存档）
+  var pendingAttachments = [];
 
   function bridgeCfg() {
     return window.DPY ? window.DPY.getConfig() : { url: '', token: '', enabled: false, mode: 'simple' };
@@ -97,6 +139,34 @@
   }
   function setConnStatus(t) { var e = $('#connStatus'); if (e) e.textContent = t; }
   function setConnDetail(t) { var e = $('#connDetail'); if (e) e.textContent = t; }
+
+  // 定时巡检：免费隧道地址每隔十几分钟会变，主动强制发现新地址并在连接恢复后
+  // 自动回填输入框、恢复「已连接」状态，避免一直卡在「连接中断」吓到用户。
+  var autoSyncTimer = null;
+  function startAutoSync() {
+    if (autoSyncTimer) return;
+    var tick = function () {
+      if (!connected()) return;
+      var before = bridgeCfg().url;
+      window.DPY.discover(true).then(function (latest) {
+        // 地址变了：回填输入框，静默保存，不打断用户
+        if (latest && latest !== before) {
+          var field = $('#bridgeUrl');
+          if (field) field.value = latest;
+          window.DPY.setConfig({ url: latest });
+        }
+        return window.DPY.health();
+      }).then(function () {
+        var badge = $('#connBadge');
+        var broken = badge && badge.textContent.indexOf('中断') >= 0;
+        if (broken) { setBadge('已连接', 'ok'); syncRemote(); }
+        else setConnStatus('已连接 · 数据来自电脑端');
+      }).catch(function () {
+        // 电脑端暂时离线，保持现有提示，下一轮继续
+      });
+    };
+    autoSyncTimer = setInterval(tick, 45000); // 每 45 秒巡检一次
+  }
 
   function updateConnDetail(s) {
     if (!s) return;
@@ -181,7 +251,7 @@
         var row = document.createElement('div');
         row.className = 'msg ' + (m.role === 'user' ? 'user' : 'assistant');
         var inner = '<div class="msg-avatar">' + (m.role === 'user' ? '我' : 'D') + '</div><div class="msg-body"><div class="msg-name">' + esc(m.name || (m.role === 'user' ? '你' : '大胖鱼')) + '</div>';
-        inner += '<div class="bubble">' + (m.html || nl(m.text || '')) + '</div>';
+        inner += '<div class="bubble">' + (m.html || rich(m.text || '')) + '</div>';
         if (m.real) inner += '<div class="real-tag">来自电脑端</div>';
         inner += '</div>';
         row.innerHTML = inner;
@@ -392,14 +462,14 @@
     }, 900);
   }
 
-  function simpleReply(s, text, bubble, typing) {
+  function simpleReply(s, text, bubble, typing, attachments) {
     bubble.textContent = '正在请求电脑端模型…';
-    window.DPY.chatSimple(text, s.messages.slice(0, -1)).then(function (content) {
+    window.DPY.chatSimple(text, s.messages.slice(0, -1), attachments).then(function (content) {
       finishReply(content, typing);
     }).catch(function (e) { fallbackReply(e, typing); });
   }
 
-  function streamReply(s, text, bubble, typing) {
+  function streamReply(s, text, bubble, typing, attachments) {
     bubble.textContent = '正在连接工作台会话…';
     var accumulated = '', streamError = null, notices = [];
     function ensureSession() {
@@ -420,7 +490,7 @@
         } else if (ev.type === 'actions' && ev.actions && ev.actions.some(function (a) { return a.status === 'pending'; })) {
           notices.push('有操作等待在电脑端确认');
         }
-      });
+      }, attachments);
     }).then(function () {
       if (streamError) throw new Error(streamError);
       var extra = notices.length ? '\n\n（工作台提示：' + notices.slice(-2).join('；') + '）' : '';
@@ -434,7 +504,10 @@
     if (!text) return;
     if (conn.busy) return toast('正在等待电脑端回复');
     var s = activeSession();
-    s.messages.push({ role: 'user', name: '你', text: text });
+    var attachments = pendingAttachments.slice();
+    var attachNote = attachments.length ? '\n\n📎 ' + attachments.map(function (a) { return a.name; }).join('、') : '';
+    s.messages.push({ role: 'user', name: '你', text: text + attachNote });
+    pendingAttachments = [];
     input.value = '';
     input.style.height = 'auto';
     save();
@@ -450,8 +523,8 @@
     if (connected()) {
       conn.busy = true;
       var cfg = bridgeCfg();
-      if (cfg.mode === 'session') return streamReply(s, text, bubble, typing);
-      return simpleReply(s, text, bubble, typing);
+      if (cfg.mode === 'session') return streamReply(s, text, bubble, typing, attachments);
+      return simpleReply(s, text, bubble, typing, attachments);
     }
     demoReply(typing, bubble);
   }
@@ -499,7 +572,30 @@
     this.style.height = 'auto';
     this.style.height = Math.min(this.scrollHeight, 90) + 'px';
   });
-  $('#attachBtn').addEventListener('click', function () { toast('演示版暂不支持上传附件'); });
+  // 附件：读取为文本随消息发给电脑端（电脑端只接受文本附件 name/text）
+  $('#attachBtn').addEventListener('click', function () { $('#attachInput').click(); });
+  $('#attachInput').addEventListener('change', function () {
+    var files = Array.prototype.slice.call(this.files || []);
+    if (!files.length) return;
+    var remain = files.length;
+    files.slice(0, 5).forEach(function (file) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        var text = String(reader.result || '');
+        pendingAttachments.push({ name: file.name, text: text });
+        if (--remain <= 0) toast('已添加 ' + pendingAttachments.length + ' 个附件，随下条消息一起发送');
+      };
+      reader.onerror = function () { if (--remain <= 0) toast('附件读取失败'); };
+      // 二进制图片无法作为文本发送，给出可读提示；文本类正常读取
+      if (/^image\//.test(file.type)) {
+        pendingAttachments.push({ name: file.name, text: '[图片文件：' + file.name + '，手机端无法读取图片内容，请在电脑上查看]' });
+        if (--remain <= 0) toast('图片仅记录文件名，内容请在电脑上查看');
+      } else {
+        reader.readAsText(file);
+      }
+    });
+    this.value = '';
+  });
   $('#permBtn').addEventListener('click', function () {
     var opts = ['完全权限', '只读模式', '需确认'];
     var i = opts.indexOf(state.settings.perm);
@@ -576,6 +672,7 @@
     setConnStatus('已保存，正在同步…');
     toast('已启用电脑端真实接口');
     syncRemote();
+    startAutoSync();
   });
   $('#bridgeOff').addEventListener('click', function () {
     if (window.DPY) window.DPY.setConfig({ enabled: false });
@@ -634,6 +731,7 @@
     setBadge('已启用', 'ok');
     setConnStatus('正在同步…');
     syncRemote();
+    startAutoSync();
   } else {
     setBadge('未连接', '');
     setConnStatus('未配置 · 当前为本地演示模式');
