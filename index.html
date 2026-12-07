@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon-192.png?v=10">
   <link rel="manifest" href="manifest.webmanifest">
   <title>大胖鱼 工作台</title>
-  <link rel="stylesheet" href="styles.css?v=12">
+  <link rel="stylesheet" href="styles.css?v=14">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -189,7 +189,26 @@
   </aside>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="api.js?v=13" defer></script>
-  <script src="app.js?v=13" defer></script>
+  <script src="api.js?v=14" defer></script>
+  <script src="app.js?v=14" defer></script>
+  <script>
+  // 自动更新：发现新版本 Service Worker 接管后，自动刷新一次页面到最新版
+  (function () {
+    if (!('serviceWorker' in navigator)) return;
+    var reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (reloaded) return;
+      reloaded = true;
+      try { window.location.reload(); } catch (e) { window.location.href = window.location.href.split('?')[0] + '?v=' + Date.now(); }
+    });
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').then(function (reg) {
+        if (reg.update) reg.update().catch(function () {});
+        // 每 30 秒检查一次新版本
+        setInterval(function () { if (reg.update) reg.update().catch(function () {}); }, 30000);
+      }).catch(function () {});
+    });
+  })();
+  </script>
 </body>
 </html>
