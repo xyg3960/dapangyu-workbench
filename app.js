@@ -117,7 +117,21 @@
       setConnStatus('已连接 · 数据来自电脑端');
     }).catch(function (e) {
       setBadge('连接中断', 'err');
-      setConnStatus('状态同步失败：' + e.message);
+      setConnStatus('正在重新连接…');
+      // 地址可能刚被自动发现更新，稍后自动重试一次；带标志防止递归循环
+      if (!syncRemote._retrying) {
+        syncRemote._retrying = true;
+        setTimeout(function () {
+          syncRemote._retrying = false;
+          if (!connected()) return;
+          window.DPY.health().then(function () {
+            syncRemote();
+          }).catch(function () {
+            setBadge('连接中断', 'err');
+            setConnStatus('连接中断：' + e.message + '（电脑开机后会自动恢复）');
+          });
+        }, 4000);
+      }
     });
     window.DPY.tasks().then(function (d) {
       conn.tasks = Array.isArray(d.tasks) ? d.tasks : [];
@@ -538,6 +552,9 @@
       conn.state = s;
       updateConnDetail(s);
       setBadge('已连接', 'ok');
+      // 自动发现可能换成了新地址，回填输入框，避免保存时又把旧地址写回去
+      var latest = window.DPY.getConfig().url;
+      if (latest && latest !== $('#bridgeUrl').value.trim()) $('#bridgeUrl').value = latest;
       setConnStatus('连接成功 · 工作台在线（点「保存并启用」开始使用）');
       toast('连接成功');
     }).catch(function (e) {
