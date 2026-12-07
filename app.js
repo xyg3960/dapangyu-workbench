@@ -512,14 +512,17 @@
   function sendMessage() {
     var input = $('#msgInput');
     var text = (input.value || '').trim();
-    if (!text) return;
+    var attachments = pendingAttachments.slice();
+    // 允许「只发图片/附件、不打字」：没有文字但有附件时也能发送
+    if (!text && !attachments.length) return;
     if (conn.busy) return toast('正在等待电脑端回复');
     var s = activeSession();
-    var attachments = pendingAttachments.slice();
     var attachNote = attachments.length ? '\n\n📎 ' + attachments.map(function (a) { return a.name; }).join('、') : '';
     var attachImgs = attachments.filter(function (a) { return a.img; }).map(function (a) {
       return { name: a.name, img: a.img };
     });
+    // 无文字时给模型一个可读的占位说明，避免发出空 prompt
+    if (!text) text = attachments.some(function (a) { return a.img; }) ? '（用户发送了一张图片，请见图；当前模型无法识别图片内容）' : '（用户发送了附件，请查收）';
     s.messages.push({ role: 'user', name: '你', text: text + attachNote, attachImgs: attachImgs });
     pendingAttachments = [];
     input.value = '';
