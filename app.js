@@ -522,7 +522,7 @@
       return { name: a.name, img: a.img };
     });
     // 无文字时给模型一个可读的占位说明，避免发出空 prompt
-    if (!text) text = attachments.some(function (a) { return a.img; }) ? '（用户发送了一张图片，请见图；当前模型无法识别图片内容）' : '（用户发送了附件，请查收）';
+    if (!text) text = attachments.some(function (a) { return a.img || a.vision; }) ? '（用户发送了图片，请查看图片内容并回答）' : '（用户发送了附件，请查收）';
     s.messages.push({ role: 'user', name: '你', text: text + attachNote, attachImgs: attachImgs });
     pendingAttachments = [];
     input.value = '';
@@ -605,12 +605,17 @@
           var im = new Image();
           im.onload = function () {
             try {
-              var max = 720, w = im.width, h = im.height, r = Math.min(1, max / Math.max(w, h));
-              var cv = document.createElement('canvas');
-              cv.width = Math.max(1, Math.round(w * r)); cv.height = Math.max(1, Math.round(h * r));
-              cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
-              var thumb = cv.toDataURL('image/jpeg', 0.72);
-              pendingAttachments.push({ name: file.name, img: thumb, text: '[图片：' + file.name + '。当前 AI 为文字模型，无法识别图片内容。]' });
+              var w = im.width, h = im.height;
+              function shrink(max, quality) {
+                var r = Math.min(1, max / Math.max(w, h));
+                var cv = document.createElement('canvas');
+                cv.width = Math.max(1, Math.round(w * r)); cv.height = Math.max(1, Math.round(h * r));
+                cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+                return cv.toDataURL('image/jpeg', quality);
+              }
+              var thumb = shrink(720, 0.72);   // 本机显示用
+              var vision = shrink(1600, 0.82); // 发给 AI 识别用（更高分辨率，利于读文字）
+              pendingAttachments.push({ name: file.name, img: thumb, vision: vision, text: '[图片：' + file.name + '，请查看图片内容。]' });
             } catch (e) {
               pendingAttachments.push({ name: file.name, text: '[图片：' + file.name + '，无法在本机预览。]' });
             }
