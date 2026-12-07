@@ -1,10 +1,10 @@
-var CACHE_NAME = 'dapangyu-workbench-v13';
+var CACHE_NAME = 'dapangyu-workbench-v14';
 var ASSETS = [
   './',
   './index.html',
-  './styles.css?v=12',
-  './app.js?v=13',
-  './api.js?v=13',
+  './styles.css?v=14',
+  './app.js?v=14',
+  './api.js?v=14',
   './manifest.webmanifest',
   './icon-180.png?v=10',
   './icon-192.png?v=10',
@@ -24,6 +24,11 @@ self.addEventListener('activate', function (event) {
       return Promise.all(keys.filter(function (k) { return k !== CACHE_NAME; }).map(function (k) { return caches.delete(k); }));
     }).then(function () { return self.clients.claim(); })
   );
+});
+
+// 允许页面主动触发 skipWaiting（配合前端自动更新）
+self.addEventListener('message', function (event) {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('fetch', function (event) {
@@ -48,6 +53,7 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
+  // 带版本号的资源：cache-first 即可（版本号变了就是新 key，自动失效）
   event.respondWith(
     caches.match(req).then(function (cached) {
       if (cached) return cached;
