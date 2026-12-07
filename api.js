@@ -166,10 +166,19 @@
           String(m.text || m.content || '').slice(0, 600);
       });
       prompt = '以下是此前的对话记录（仅供上下文参考）：\n' + lines.join('\n') +
-        '\n\n请回答现在这条消息：' + message;
+        '\n\n请回答现在这条消息：' + prompt;
     }
+    var image = '';
+    (attachments || []).slice(0, 5).forEach(function (a) {
+      if (!image) {
+        var v = a.vision || a.img;
+        if (typeof v === 'string' && /^data:image\//.test(v) && v.length <= 8 * 1024 * 1024) image = v;
+      }
+    });
+    var payload = { message: prompt };
+    if (image) payload.image = image;
     return request('/api/model/chat', {
-      method: 'POST', body: { message: prompt }, timeout: 60000
+      method: 'POST', body: payload, timeout: 60000
     }).then(function (d) {
       if (!d.content) throw new Error('电脑端没有返回内容');
       return d.content;
@@ -188,7 +197,11 @@
       body: JSON.stringify({
         message: message,
         attachments: (attachments || []).slice(0, 5).map(function (a) {
-          return { name: String(a.name || '附件').slice(0, 150), text: String(a.text || '').slice(0, 40000) };
+          var item = { name: String(a.name || '附件').slice(0, 150), text: String(a.text || '').slice(0, 40000) };
+          // 图片 base64 发给电脑端视觉模型；优先用高质量图，没有则用缩略图
+          var image = a.vision || a.img;
+          if (typeof image === 'string' && /^data:image\//.test(image) && image.length <= 8 * 1024 * 1024) item.image = image;
+          return item;
         })
       }),
       signal: ctrl.signal
