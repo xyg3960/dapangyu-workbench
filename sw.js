@@ -1,10 +1,10 @@
-var CACHE_NAME = 'dapangyu-workbench-v11';
+var CACHE_NAME = 'dapangyu-workbench-v12';
 var ASSETS = [
   './',
   './index.html',
-  './styles.css?v=11',
-  './app.js?v=11',
-  './api.js?v=11',
+  './styles.css?v=12',
+  './app.js?v=12',
+  './api.js?v=12',
   './manifest.webmanifest',
   './icon-180.png?v=10',
   './icon-192.png?v=10',
