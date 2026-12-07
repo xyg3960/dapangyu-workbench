@@ -71,6 +71,10 @@ svg { display: block; width: 20px; height: 20px; }
 .bubble h3:first-child { margin-top: 0; }
 .bubble p { margin: 6px 0; }
 .bubble .em { font-weight: 700; }
+.bubble .md-img { display: block; max-width: 100%; height: auto; margin: 8px 0; border-radius: 8px; border: 1px solid var(--line); background: #f5f7fa; }
+.bubble a { color: var(--blue); text-decoration: underline; }
+.bubble .md-h { display: block; font-size: 13px; margin: 8px 0 3px; }
+.bubble .md-code { display: block; white-space: pre-wrap; word-break: break-word; background: #f2f5f9; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font-size: 11px; line-height: 1.6; margin: 8px 0; overflow-x: auto; }
 .code-card { margin: 10px 0 4px; border: 1px solid var(--line); border-radius: 11px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; background: #fafcff; }
 .code-card svg { color: var(--blue); width: 22px; height: 22px; flex: none; }
 .code-card div { flex: 1; min-width: 0; }
