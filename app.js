@@ -758,9 +758,7 @@
     toast('已恢复初始状态');
   });
 
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
-  }
+  // Service Worker 注册与自动更新由 index.html 内联脚本统一管理
 
   $('#permLabel').textContent = state.settings.perm;
   $('#slider').value = state.settings.slider;
