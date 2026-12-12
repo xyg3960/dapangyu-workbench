@@ -245,7 +245,7 @@
       var src = String(a.img || '');
       if (src.indexOf('data:image/') !== 0) return '';
       return '<div class="msg-attach"><img class="attach-thumb" src="' + src + '" alt="' + esc(a.name) + '">' +
-        '<span class="attach-note">' + esc(a.name) + ' · 图片显示在本机，AI 暂不能识别图片内容</span></div>';
+        '<span class="attach-note">' + esc(a.name) + '</span></div>';
     }).join('');
   }
 
@@ -447,13 +447,16 @@
 
   function fallbackReply(err, typing) {
     conn.busy = false;
-    setBadge('连接中断', 'err');
-    setConnStatus('连接失败：' + err.message);
+    var network = /Load failed|Failed to fetch|连不上电脑端|网络错误|超时/i.test(err.message);
+    var detail = network
+      ? '请求' + (/超时/.test(err.message) ? '超时' : '中断') + '，未收到完整回复。请先核对电脑端是否已收到消息，再决定是否重发。'
+      : '电脑端处理失败：' + err.message;
+    if (network) setBadge('连接待确认', 'err');
+    setConnStatus(detail);
     var cur = activeSession();
     cur.messages.push({
       role: 'assistant', name: '大胖鱼',
-      text: '⚠️ 连接电脑端失败：' + err.message +
-        '\n请检查电脑端连接和地址后重试。'
+      text: detail
     });
     save();
     if (typing && typing.parentNode) typing.parentNode.removeChild(typing);
@@ -508,6 +511,12 @@
       return toast('消息尚未发送，请连接并启用电脑端。输入已保留');
     }
     if (conn.busy) return toast('正在等待电脑端回复');
+    var images = attachments.filter(function (a) { return a.vision || a.img; });
+    if (images.length > 1 && bridgeCfg().mode !== 'session') return toast('单轮模型每次只能发送一张图片');
+    var bytes = new Blob([JSON.stringify({ message: text, attachments: attachments.map(function (a) {
+      return { name: a.name, text: a.text, image: a.vision || a.img };
+    }) })]).size;
+    if (bytes > 480 * 1024) return toast('消息过大，请分开发送附件或缩短文字');
     var s = activeSession();
     var attachNote = attachments.length ? '\n\n📎 ' + attachments.map(function (a) { return a.name; }).join('、') : '';
     var attachImgs = attachments.filter(function (a) { return a.img; }).map(function (a) {
@@ -603,7 +612,10 @@
                 return cv.toDataURL('image/jpeg', quality);
               }
               var thumb = shrink(720, 0.72);   // 本机显示用
-              var vision = shrink(1600, 0.82); // 发给 AI 识别用（更高分辨率，利于读文字）
+              var vision = shrink(1600, 0.82);
+              for (var edge = 1400; vision.length > 240 * 1024 && edge >= 400; edge -= 200) {
+                vision = shrink(edge, 0.74);
+              }
               pendingAttachments.push({ name: file.name, img: thumb, vision: vision, text: '[图片：' + file.name + '，请查看图片内容。]' });
             } catch (e) {
               pendingAttachments.push({ name: file.name, text: '[图片：' + file.name + '，无法在本机预览。]' });

@@ -103,6 +103,7 @@
       });
     }
     return doFetch(url).catch(function (err) {
+      if (opts.method && opts.method !== 'GET') throw err;
       if (err && err.noRetry) throw err;
       return discover().then(function (latest) {
         if (latest && latest !== url) return doFetch(latest);
