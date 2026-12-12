@@ -12,7 +12,9 @@
   var CFG_KEY = 'dapangyu.bridge.v1';
   var DEFAULTS = { url: '', token: '', enabled: false, mode: 'simple' };
 
+  var temporaryConfig = null;
   function getConfig() {
+    if (temporaryConfig) return Object.assign({}, temporaryConfig);
     try {
       var saved = JSON.parse(localStorage.getItem(CFG_KEY) || '{}');
       return Object.assign({}, DEFAULTS, saved || {});
@@ -21,7 +23,13 @@
 
   function setConfig(patch) {
     var next = Object.assign({}, getConfig(), patch || {});
-    try { localStorage.setItem(CFG_KEY, JSON.stringify(next)); } catch (e) { /* ignore */ }
+    try {
+      var value = JSON.stringify(next);
+      localStorage.setItem(CFG_KEY, value);
+      temporaryConfig = localStorage.getItem(CFG_KEY) === value ? null : next;
+    } catch (e) {
+      temporaryConfig = next;
+    }
     return next;
   }
 
@@ -161,7 +169,9 @@
   function chatSimple(message, history, attachments) {
     var prompt = withAttachments(message, attachments);
     if (history && history.length) {
-      var lines = history.slice(-6).map(function (m) {
+      var lines = history.filter(function (m) {
+        return !(m.role === 'assistant' && String(m.text).includes('当前是本地演示模式'));
+      }).slice(-6).map(function (m) {
         return (m.role === 'user' ? '用户' : '助手') + '：' +
           String(m.text || m.content || '').slice(0, 600);
       });
@@ -245,6 +255,7 @@
   window.DPY = {
     getConfig: getConfig,
     setConfig: setConfig,
+    temporary: function () { return !!temporaryConfig; },
     enabled: enabled,
     discover: discover,
     health: health,

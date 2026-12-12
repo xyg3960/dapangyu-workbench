@@ -137,7 +137,10 @@
     b.textContent = text;
     b.className = 'conn-badge' + (cls ? ' ' + cls : '');
   }
-  function setConnStatus(t) { var e = $('#connStatus'); if (e) e.textContent = t; }
+  function setConnStatus(t) {
+    var e = $('#connStatus');
+    if (e) e.textContent = t + (window.DPY?.temporary?.() ? ' · 设置仅本页有效，手机存储不可用' : '');
+  }
   function setConnDetail(t) { var e = $('#connDetail'); if (e) e.textContent = t; }
 
   // 定时巡检：免费隧道地址每隔十几分钟会变，主动强制发现新地址并在连接恢复后
@@ -283,7 +286,7 @@
         '<div class="panel-card"><span class="pc-ico"><svg><use href="#i-bot"/></svg></span><div><strong>主执行 Bot</strong><small>负责检索与操作</small></div></div>' +
         '<div class="panel-card"><span class="pc-ico"><svg><use href="#i-insight"/></svg></span><div><strong>核对 Bot</strong><small>负责事实校验</small></div></div>';
     }
-    $('#usage').textContent = (connected() ? '电脑端已连接' : '本地演示') + '　·　86 轮 690 步 · 276 tok/s　·　278M tok · 缓存命中 99%　·　' + state.settings.slider + '%';
+    $('#usage').textContent = connected() ? '电脑端已启用' : '未连接电脑端';
   }
 
   function bar(label, pct) {
@@ -450,27 +453,12 @@
     cur.messages.push({
       role: 'assistant', name: '大胖鱼',
       text: '⚠️ 连接电脑端失败：' + err.message +
-        '\n\n已自动回退到本地演示模式。请检查电脑上的桥接窗口是否开着、地址与令牌是否正确、大胖鱼工作台是否运行。'
+        '\n请检查电脑端连接和地址后重试。'
     });
     save();
     if (typing && typing.parentNode) typing.parentNode.removeChild(typing);
     renderConversation();
     scrollBottom();
-  }
-
-  function demoReply(typing, bubble) {
-    bubble.textContent = '正在思考…';
-    setTimeout(function () {
-      var cur = activeSession();
-      cur.messages.push({
-        role: 'assistant', name: '大胖鱼',
-        text: '已收到。当前是本地演示模式，消息只保存在这台设备里。\n\n到「我的 → 连接电脑端」打开真实接口后，对话会由电脑上的大胖鱼工作台执行。'
-      });
-      save();
-      if (typing && typing.parentNode) typing.parentNode.removeChild(typing);
-      renderConversation();
-      scrollBottom();
-    }, 900);
   }
 
   function simpleReply(s, text, bubble, typing, attachments) {
@@ -515,6 +503,10 @@
     var attachments = pendingAttachments.slice();
     // 允许「只发图片/附件、不打字」：没有文字但有附件时也能发送
     if (!text && !attachments.length) return;
+    if (!connected()) {
+      setView('me');
+      return toast('消息尚未发送，请连接并启用电脑端。输入已保留');
+    }
     if (conn.busy) return toast('正在等待电脑端回复');
     var s = activeSession();
     var attachNote = attachments.length ? '\n\n📎 ' + attachments.map(function (a) { return a.name; }).join('、') : '';
@@ -537,13 +529,10 @@
     scrollBottom();
     var bubble = typing.querySelector('.bubble');
 
-    if (connected()) {
-      conn.busy = true;
-      var cfg = bridgeCfg();
-      if (cfg.mode === 'session') return streamReply(s, text, bubble, typing, attachments);
-      return simpleReply(s, text, bubble, typing, attachments);
-    }
-    demoReply(typing, bubble);
+    conn.busy = true;
+    var cfg = bridgeCfg();
+    if (cfg.mode === 'session') return streamReply(s, text, bubble, typing, attachments);
+    return simpleReply(s, text, bubble, typing, attachments);
   }
 
   // 事件
@@ -683,47 +672,47 @@
       toast(b.dataset.mode === 'session' ? '完整会话：SSE 流式、带上下文与工具' : '单轮模型：快速真实回复');
     });
   });
-  $('#bridgeTest').addEventListener('click', function () {
+  var connectionAttempt = 0;
+  $('#bridgeSave').addEventListener('click', function () {
+    var attempt = ++connectionAttempt;
     var f = readConnForm();
     if (!f.url) return toast('先填桥接地址');
     if (!window.DPY) return toast('接口组件未加载，请刷新页面');
-    window.DPY.setConfig({ url: f.url, token: f.token });
+    window.DPY.setConfig({ url: f.url, token: f.token, enabled: false });
+    setBadge('连接中', '');
+    $('#usage').textContent = '正在连接电脑端';
     setConnStatus('正在连接…');
     window.DPY.health().then(function () {
       return window.DPY.state();
     }).then(function (s) {
+      if (attempt !== connectionAttempt) return;
+      window.DPY.setConfig({ enabled: true });
       conn.state = s;
       updateConnDetail(s);
       setBadge('已连接', 'ok');
       // 自动发现可能换成了新地址，回填输入框，避免保存时又把旧地址写回去
       var latest = window.DPY.getConfig().url;
       if (latest && latest !== $('#bridgeUrl').value.trim()) $('#bridgeUrl').value = latest;
-      setConnStatus('连接成功 · 工作台在线（点「保存并启用」开始使用）');
-      toast('连接成功');
+      $('#usage').textContent = '电脑端已启用';
+      setConnStatus('已连接 · 数据来自电脑端');
+      toast('已连接并启用电脑端');
+      startAutoSync();
+      syncRemote();
     }).catch(function (e) {
+      if (attempt !== connectionAttempt) return;
+      $('#usage').textContent = '未连接电脑端';
       setBadge('连接失败', 'err');
       setConnStatus('连接失败：' + e.message);
       toast('连接失败');
     });
   });
-  $('#bridgeSave').addEventListener('click', function () {
-    var f = readConnForm();
-    if (!f.url) return toast('先填桥接地址');
-    if (!window.DPY) return toast('接口组件未加载，请刷新页面');
-    var mode = 'simple';
-    $$('#bridgeMode button').forEach(function (b) { if (b.classList.contains('is-active')) mode = b.dataset.mode; });
-    window.DPY.setConfig({ url: f.url, token: f.token, mode: mode, enabled: true });
-    setBadge('已启用', 'ok');
-    setConnStatus('已保存，正在同步…');
-    toast('已启用电脑端真实接口');
-    syncRemote();
-    startAutoSync();
-  });
   $('#bridgeOff').addEventListener('click', function () {
+    ++connectionAttempt;
+    $('#usage').textContent = '未连接电脑端';
     if (window.DPY) window.DPY.setConfig({ enabled: false });
     conn.state = null; conn.tasks = null;
     setBadge('未连接', '');
-    setConnStatus('已断开，使用本地演示模式');
+    setConnStatus('已断开');
     setConnDetail('');
     renderTasks();
     toast('已断开');
@@ -777,6 +766,6 @@
     startAutoSync();
   } else {
     setBadge('未连接', '');
-    setConnStatus('未配置 · 当前为本地演示模式');
+    setConnStatus('请连接电脑端');
   }
 })();
